@@ -1,0 +1,17 @@
+{
+  "collections": {
+    "rankings": {
+      "read": "public",
+      "write": "crew",
+      "fields": {
+        "week": "number",
+        "position": "text",
+        "rank": "number",
+        "player": "text",
+        "team": "text",
+        "note": "text"
+      }
+    }
+  },
+  "uploads": false
+}

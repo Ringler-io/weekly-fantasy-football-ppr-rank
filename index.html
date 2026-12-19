@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Weekly Fantasy Football PPR Rankings</title>
+<meta name="description" content="Weekly expert consensus PPR rankings by position — quarterback, running back, wide receiver, tight end, defense and kicker.">
+<meta name="theme-color" content="#1f3d2b">
+<meta property="og:title" content="Weekly Fantasy Football PPR Rankings">
+<meta property="og:description" content="Expert consensus PPR rankings, position by position.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="images/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="images/share.png">
+<link rel="icon" href="images/icon.png">
+<link rel="apple-touch-icon" href="images/icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="crest" aria-hidden="true">
+      <svg viewBox="0 0 48 48" fill="none">
+        <ellipse cx="24" cy="24" rx="20" ry="12.5" transform="rotate(-32 24 24)" fill="#b4451f" stroke="#f6efe4" stroke-width="2.4"/>
+        <path d="M13.8 30.4 34.2 17.6" stroke="#f6efe4" stroke-width="2.4" stroke-linecap="round"/>
+        <g stroke="#f6efe4" stroke-width="2" stroke-linecap="round">
+          <path d="M17.3 24.7 20.5 29.8"/><path d="M20.7 22.6 23.9 27.7"/>
+          <path d="M24.1 20.4 27.3 25.5"/><path d="M27.5 18.3 30.7 23.4"/>
+        </g>
+      </svg>
+    </div>
+    <h1>Weekly Fantasy&nbsp;Football<br><em>PPR Rankings</em></h1>
+    <p class="weekline" id="weekline">Loading this week&rsquo;s board&hellip;</p>
+    <p class="sourceline">
+      Expert consensus, standard PPR scoring.
+      Source: <a href="https://www.fantasypros.com/nfl/rankings/ppr-cheatsheets.php" rel="noopener">FantasyPros Expert Consensus Rankings (ECR)</a>,
+      the average of their full expert panel.
+    </p>
+    <p class="pending" id="pending" hidden></p>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs" aria-label="Position">
+  <div class="tabs-scroll" role="tablist"></div>
+</nav>
+
+<main class="wrap" id="main">
+  <section class="panel" id="panel" role="tabpanel" aria-live="polite">
+    <p class="loading">Loading rankings&hellip;</p>
+  </section>
+
+  <section class="weekpick" id="weekpick" hidden>
+    <label for="weekSelect">Other weeks on the board</label>
+    <select id="weekSelect"></select>
+  </section>
+</main>
+
+<section class="wrap crewzone" id="crewzone" hidden>
+  <details id="crewDetails">
+    <summary>Update the board</summary>
+    <div class="crewbody">
+      <p class="hint">Paste or type one player per line, in rank order. Rank numbers are optional &mdash; the line order is the rank. Team goes after the name.</p>
+      <pre class="sample">1. Josh Allen BUF
+2. Lamar Jackson, BAL
+Jalen Hurts PHI</pre>
+      <form id="entryForm" autocomplete="off">
+        <div class="row2">
+          <label>Week
+            <input type="number" id="fWeek" min="1" max="22" inputmode="numeric" placeholder="e.g. 16" required>
+          </label>
+          <label>Position
+            <select id="fPos"></select>
+          </label>
+        </div>
+        <label>Players
+          <textarea id="fList" rows="8" placeholder="One player per line" required></textarea>
+        </label>
+        <button type="submit" class="btn" id="saveBtn">Save this list</button>
+        <p class="warn">Saving replaces the list already saved for that week and position.</p>
+      </form>
+      <p class="formmsg" id="formMsg" role="status"></p>
+    </div>
+  </details>
+</section>
+
+<section class="wrap asknote" id="asknote" hidden>
+  <p><strong>Rankings are posted by the league manager.</strong> If you are meant to update this board on your phone, ask the owner to text you your crew link.</p>
+</section>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>Rankings are expert consensus (ECR) for standard PPR scoring, entered each week from <a href="https://www.fantasypros.com/nfl/rankings/ppr-cheatsheets.php" rel="noopener">FantasyPros</a>. Consensus is a guide, not a guarantee.</p>
+    <p class="stamp" id="stamp"></p>
+  </div>
+</footer>
+
+<script src="/_ringler/sdk.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

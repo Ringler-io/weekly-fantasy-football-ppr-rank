@@ -1,0 +1,377 @@
+/* Weekly Fantasy Football PPR Rankings */
+(function () {
+  'use strict';
+
+  var POSITIONS = [
+    { key: 'QB',  label: 'QB',  full: 'Quarterbacks',   emoji: '\uD83C\uDFAF' },
+    { key: 'RB',  label: 'RB',  full: 'Running Backs',  emoji: '\uD83C\uDFC3' },
+    { key: 'WR',  label: 'WR',  full: 'Wide Receivers', emoji: '\uD83E\uDDE4' },
+    { key: 'TE',  label: 'TE',  full: 'Tight Ends',     emoji: '\uD83E\uDD1D' },
+    { key: 'DST', label: 'DEF', full: 'Team Defenses',  emoji: '\uD83D\uDEE1\uFE0F' },
+    { key: 'K',   label: 'K',   full: 'Kickers',        emoji: '\uD83E\uDDB5' }
+  ];
+
+  var tabsEl    = document.querySelector('.tabs-scroll');
+  var panelEl   = document.getElementById('panel');
+  var weeklineEl= document.getElementById('weekline');
+  var weekPick  = document.getElementById('weekpick');
+  var weekSelect= document.getElementById('weekSelect');
+  var crewzone  = document.getElementById('crewzone');
+  var asknote   = document.getElementById('asknote');
+  var pendingEl = document.getElementById('pending');
+  var stampEl   = document.getElementById('stamp');
+  var formMsg   = document.getElementById('formMsg');
+  var saveBtn   = document.getElementById('saveBtn');
+
+  var records = [];
+  var curPos  = POSITIONS[0].key;
+  var curWeek = null;
+  var loadError = false;
+  var isCrew = !!(window.ringler && window.ringler.crew);
+
+  /* ---------- helpers ---------- */
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function weeks() {
+    var seen = {};
+    records.forEach(function (r) {
+      var w = Number(r.week);
+      if (w > 0) seen[w] = true;
+    });
+    return Object.keys(seen).map(Number).sort(function (a, b) { return b - a; });
+  }
+
+  function forWeek(week, pos) {
+    return records.filter(function (r) {
+      return Number(r.week) === Number(week) && String(r.position) === pos;
+    }).sort(function (a, b) {
+      return (Number(a.rank) || 999) - (Number(b.rank) || 999);
+    });
+  }
+
+  function lastUpdated(week) {
+    var t = 0;
+    records.forEach(function (r) {
+      if (Number(r.week) !== Number(week)) return;
+      var d = Date.parse(r._updated || r._created || '');
+      if (d > t) t = d;
+    });
+    return t;
+  }
+
+  function denverDate(ms) {
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Denver', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit'
+      }).format(new Date(ms));
+    } catch (e) {
+      return new Date(ms).toLocaleString();
+    }
+  }
+
+  /* ---------- rendering ---------- */
+
+  function renderTabs() {
+    tabsEl.innerHTML = '';
+    POSITIONS.forEach(function (p) {
+      var n = curWeek ? forWeek(curWeek, p.key).length : 0;
+      var b = document.createElement('button');
+      b.className = 'tab';
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', p.key === curPos ? 'true' : 'false');
+      b.innerHTML = '<span class="emoji" aria-hidden="true">' + p.emoji + '</span>' +
+        '<span>' + p.label + '</span>' +
+        (n ? '<span class="count">' + n + '</span>' : '');
+      b.setAttribute('aria-label', p.full);
+      b.addEventListener('click', function () {
+        curPos = p.key;
+        renderTabs();
+        renderPanel();
+        b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+      });
+      tabsEl.appendChild(b);
+    });
+  }
+
+  function renderHeader() {
+    if (loadError) {
+      weeklineEl.textContent = 'Board unavailable right now';
+      return;
+    }
+    if (!curWeek) {
+      weeklineEl.textContent = 'No rankings posted yet';
+      stampEl.textContent = '';
+      return;
+    }
+    var total = records.filter(function (r) { return Number(r.week) === Number(curWeek); }).length;
+    weeklineEl.innerHTML = 'Week ' + esc(curWeek) +
+      '<span class="dot" aria-hidden="true">&bull;</span>' + total + ' players ranked';
+    var t = lastUpdated(curWeek);
+    stampEl.textContent = t ? 'Board last updated ' + denverDate(t) + ' (Mountain Time)' : '';
+  }
+
+  function renderWeekPick() {
+    var ws = weeks();
+    if (ws.length < 2) { weekPick.hidden = true; return; }
+    weekPick.hidden = false;
+    weekSelect.innerHTML = '';
+    ws.forEach(function (w) {
+      var o = document.createElement('option');
+      o.value = String(w);
+      o.textContent = 'Week ' + w;
+      if (Number(w) === Number(curWeek)) o.selected = true;
+      weekSelect.appendChild(o);
+    });
+  }
+
+  function renderPanel() {
+    var p = POSITIONS.filter(function (x) { return x.key === curPos; })[0];
+
+    if (loadError) {
+      panelEl.innerHTML = '<div class="empty"><span class="big" aria-hidden="true">\uD83D\uDCF6</span>' +
+        '<strong>Can\u2019t reach the board</strong>Check your signal and pull down to refresh.</div>';
+      return;
+    }
+
+    var list = curWeek ? forWeek(curWeek, curPos) : [];
+    var html = '<h2>' + esc(p.full) + '</h2>' +
+      '<p class="sub">' + (curWeek ? 'Week ' + esc(curWeek) + ' &middot; ' : '') +
+      'Expert consensus, PPR</p>';
+
+    if (!list.length) {
+      html += '<div class="empty"><span class="big" aria-hidden="true">' + p.emoji + '</span>' +
+        '<strong>No ' + esc(p.label) + ' list yet</strong>' +
+        (curWeek ? 'Nothing posted for Week ' + esc(curWeek) + ' in this spot.'
+                 : 'The first week\u2019s rankings haven\u2019t been posted.') +
+        '</div>';
+      panelEl.innerHTML = html;
+      return;
+    }
+
+    html += '<ol class="board">';
+    list.forEach(function (r, i) {
+      var rank = Number(r.rank) || (i + 1);
+      html += '<li' + (rank <= 3 ? ' class="top3"' : '') + '>' +
+        '<span class="rk">' + rank + '</span>' +
+        '<span class="who"><span class="nm">' + esc(r.player) + '</span>' +
+        (r.team ? '<span class="tm">' + esc(r.team) + '</span>' : '') +
+        '</span>' +
+        (isCrew && r.id ? '<button class="del" type="button" data-id="' + esc(r.id) +
+          '" aria-label="Remove ' + esc(r.player) + '">\u00d7</button>' : '') +
+        '</li>';
+    });
+    html += '</ol>';
+    panelEl.innerHTML = html;
+
+    Array.prototype.forEach.call(panelEl.querySelectorAll('.del'), function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-id');
+        var rec = records.filter(function (r) { return String(r.id) === id; })[0];
+        if (!rec) return;
+        if (!window.confirm('Remove ' + rec.player + ' from the board?')) return;
+        btn.disabled = true;
+        window.ringler.remove('rankings', id).then(function () {
+          records = records.filter(function (r) { return String(r.id) !== id; });
+          renderAll();
+        }).catch(function () {
+          btn.disabled = false;
+          window.alert('Could not remove that player. Try again when you have signal.');
+        });
+      });
+    });
+  }
+
+  function renderAll() {
+    var ws = weeks();
+    if (!ws.length) curWeek = null;
+    else if (ws.indexOf(Number(curWeek)) === -1) curWeek = ws[0];
+    renderHeader();
+    renderWeekPick();
+    renderTabs();
+    renderPanel();
+  }
+
+  /* ---------- loading ---------- */
+
+  function load() {
+    if (!window.ringler || typeof window.ringler.list !== 'function') {
+      loadError = true;
+      renderAll();
+      return Promise.resolve();
+    }
+    return window.ringler.list('rankings').then(function (res) {
+      records = (res && res.records) || [];
+      loadError = false;
+      renderAll();
+    }).catch(function () {
+      loadError = true;
+      renderAll();
+    });
+  }
+
+  /* ---------- entry parsing ---------- */
+
+  function parseList(text) {
+    var out = [];
+    String(text).split(/\r?\n/).forEach(function (raw) {
+      var s = raw.replace(/\s+/g, ' ').trim();
+      if (!s) return;
+
+      var rank = null;
+      var rm = s.match(/^(\d{1,3})\s*[.)\]:\-]?\s+(.+)$/);
+      if (!rm) rm = s.match(/^(\d{1,3})[.)\]:]\s*(.+)$/);
+      if (rm) { rank = parseInt(rm[1], 10); s = rm[2].trim(); }
+
+      var team = '';
+      var tm = s.match(/[,\s]\(?([A-Za-z]{2,4})\)?\.?$/);
+      if (tm && /^[A-Z]{2,4}$/.test(tm[1])) {
+        var name = s.slice(0, tm.index).replace(/[,\s]+$/, '').trim();
+        if (name) { team = tm[1].toUpperCase(); s = name; }
+      }
+
+      s = s.replace(/[,\s]+$/, '').trim();
+      if (!s) return;
+      out.push({ rank: rank, player: s, team: team });
+    });
+
+    var next = 0;
+    out.forEach(function (r) {
+      if (r.rank == null) r.rank = ++next;
+      else next = r.rank;
+    });
+    return out;
+  }
+
+  /* ---------- crew form ---------- */
+
+  function setupForm() {
+    var fPos = document.getElementById('fPos');
+    POSITIONS.forEach(function (p) {
+      var o = document.createElement('option');
+      o.value = p.key;
+      o.textContent = p.full;
+      fPos.appendChild(o);
+    });
+
+    document.getElementById('entryForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var week = parseInt(document.getElementById('fWeek').value, 10);
+      var pos = fPos.value;
+      var parsed = parseList(document.getElementById('fList').value);
+
+      formMsg.className = 'formmsg';
+      if (!(week >= 1 && week <= 22)) {
+        formMsg.className = 'formmsg bad';
+        formMsg.textContent = 'Enter a week number from 1 to 22.';
+        return;
+      }
+      if (!parsed.length) {
+        formMsg.className = 'formmsg bad';
+        formMsg.textContent = 'Add at least one player, one per line.';
+        return;
+      }
+
+      var old = forWeek(week, pos);
+      if (old.length && !window.confirm(
+        'Replace the ' + parsed.length + '-player list already saved for Week ' + week + ' ' + pos + '?')) return;
+
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving\u2026';
+      formMsg.textContent = '';
+
+      var removals = old.filter(function (r) { return r.id; }).map(function (r) {
+        return window.ringler.remove('rankings', r.id);
+      });
+
+      Promise.all(removals).then(function () {
+        records = records.filter(function (r) {
+          return !(Number(r.week) === week && r.position === pos);
+        });
+        var chain = Promise.resolve();
+        var queued = 0;
+        parsed.forEach(function (r) {
+          chain = chain.then(function () {
+            var row = { week: week, position: pos, rank: r.rank, player: r.player, team: r.team, note: '' };
+            return window.ringler.add('rankings', row).then(function (res) {
+              if (res && res.queued) queued++;
+              records.push(Object.assign({
+                id: (res && res.id) || null,
+                _created: new Date().toISOString()
+              }, row));
+            });
+          });
+        });
+        return chain.then(function () { return queued; });
+      }).then(function (queued) {
+        curWeek = week;
+        curPos = pos;
+        renderAll();
+        formMsg.className = 'formmsg ok';
+        formMsg.textContent = 'Saved ' + parsed.length + ' players for Week ' + week + ' ' + pos +
+          (queued ? ' \u2014 ' + queued + ' waiting for signal.' : '.');
+        document.getElementById('fList').value = '';
+        document.getElementById('crewDetails').open = false;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }).catch(function () {
+        formMsg.className = 'formmsg bad';
+        formMsg.textContent = 'Could not save that list. Try again in a moment.';
+        load();
+      }).then(function () {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save this list';
+      });
+    });
+  }
+
+  /* ---------- pending badge ---------- */
+
+  function showPending(n) {
+    if (n > 0) {
+      pendingEl.hidden = false;
+      pendingEl.textContent = n + (n === 1 ? ' change' : ' changes') + ' waiting for signal';
+    } else {
+      pendingEl.hidden = true;
+    }
+  }
+
+  /* ---------- go ---------- */
+
+  weekSelect.addEventListener('change', function () {
+    curWeek = Number(weekSelect.value);
+    renderHeader();
+    renderTabs();
+    renderPanel();
+  });
+
+  renderTabs();
+
+  if (isCrew) {
+    crewzone.hidden = false;
+    setupForm();
+  } else {
+    asknote.hidden = false;
+  }
+
+  load();
+
+  if (window.ringler && typeof window.ringler.on === 'function') {
+    window.ringler.on('sync', function (e) {
+      showPending(e && e.pending);
+      load();
+    });
+  }
+  if (window.ringler && typeof window.ringler.pending === 'function') {
+    Promise.resolve(window.ringler.pending()).then(function (p) {
+      showPending(typeof p === 'number' ? p : (p && p.pending));
+    }).catch(function () {});
+  }
+
+  window.addEventListener('online', load);
+})();
