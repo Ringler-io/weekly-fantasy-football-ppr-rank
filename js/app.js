@@ -37,6 +37,8 @@
   var records     = [];   /* merged view */
   var curPos      = POSITIONS[0].key;
   var curWeek     = null;
+  var fWeekEl     = null;
+  var weekTouched = false;
   var loadError   = false;
   var isCrew      = !!(window.ringler && window.ringler.crew);
 
@@ -46,6 +48,14 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  /* Remove any bracket placeholder tokens (e.g. "[week number]") from text we display. */
+  function plain(s) {
+    var out = String(s == null ? '' : s);
+    var prev;
+    do { prev = out; out = out.replace(/\[[^\[\]]*\]/g, ''); } while (out !== prev);
+    return out.replace(/\s{2,}/g, ' ').trim();
   }
 
   function normPos(p) {
@@ -212,7 +222,7 @@
     var meta = dsMeta || {};
     var srcUrl = meta.sourceUrl || DEFAULT_SOURCE_URL;
     if (sourceLink) {
-      sourceLink.textContent = String(meta.source || DEFAULT_SOURCE).replace(/\[[^\]]*\]/g, '').trim() || DEFAULT_SOURCE;
+      sourceLink.textContent = plain(meta.source || DEFAULT_SOURCE) || DEFAULT_SOURCE;
       sourceLink.href = srcUrl;
     }
     if (footLink) footLink.href = srcUrl;
@@ -269,7 +279,7 @@
   }
 
   function missingPlaceholder(label) {
-    var wk = Number(dsMeta && dsMeta.week);
+    var wk = Number((dsMeta && dsMeta.week) || curWeek || 0);
     var lead = (wk > 0 && Math.floor(wk) === wk) ? 'Week ' + wk : 'This week\u2019s';
     return lead + ' FantasyPros PPR ' + esc(label) + ' rankings \u2014 rank, player, team';
   }
@@ -324,12 +334,12 @@
         html += '<div class="missing" role="note">' +
           '<span class="tag">Data missing</span>' +
           '<strong>' + esc(p.label) + ' rankings aren\u2019t available yet</strong>' +
-          '<p>This week\u2019s FantasyPros expert consensus rankings couldn\u2019t be fetched for this build, ' +
+          '<p>This week\u2019s FantasyPros expert consensus rankings couldn\u2019t be fetched automatically, ' +
           'so there is nothing to show here yet. Nothing on this page is made up.</p>' +
           '<p class="ph">' + missingPlaceholder(p.label) + '</p>' +
           '<p class="ph-note">' + (isCrew
-            ? 'If you have a crew link, post this week\u2019s list below.'
-            : 'The owner or a helper can post the list once the rankings are in.') + '</p>' +
+            ? 'Use the \u201cUpdate the board\u201d form below to hand-enter this week\u2019s list.'
+            : 'The owner or a helper will hand-enter this week\u2019s list here.') + '</p>' +
           '</div>';
       } else {
         html += '<div class="empty"><span class="big" aria-hidden="true">' + p.emoji + '</span>' +
@@ -376,6 +386,12 @@
     });
   }
 
+  function prefillWeek() {
+    if (!isCrew || weekTouched || !fWeekEl || fWeekEl.value) return;
+    var w = Number(dsMeta && dsMeta.week);
+    if (w > 0 && Math.floor(w) === w) fWeekEl.value = String(w);
+  }
+
   function renderAll() {
     rebuildRecords();
     var ws = weeks();
@@ -386,6 +402,7 @@
     renderWeekPick();
     renderTabs();
     renderPanel();
+    prefillWeek();
   }
 
   /* ---------- loading ---------- */
@@ -443,31 +460,26 @@
       crewRecords = [];
       return Promise.resolve();
     }
-    return window.ringler.list('rankings').then(function (res) {
+    /* Wrapped so a synchronous throw or a slow SDK can never block the bundled board. */
+    return Promise.resolve().then(function () {
+      return window.ringler.list('rankings');
+    }).then(function (res) {
       crewRecords = ((res && res.records) || []).map(function (r) {
         return Object.assign({}, r, { _src: 'crew', position: normPos(r.position) });
       });
     }).catch(function () {
-      crewRecords = [];
+      /* keep whatever crew lists we already had */
     });
   }
 
   function load() {
-    return loadCrew().then(function () {
-      return loadLocalDataset();
-    }).then(function () {
-      if (dsRows.length) {
-        loadError = false;
-        renderAll();
-        return fetchLive().then(function (ok) {
-          if (ok) renderAll();
-        });
-      }
-      /* Local copy unavailable: try the live copy before showing the missing notice. */
-      return fetchLive().then(function () {
-        loadError = false;
-        renderAll();
-      });
+    /* Crew lists load alongside the bundled rankings and re-render when they arrive. */
+    var crewP = loadCrew().then(function () { renderAll(); }).catch(function () {});
+    return loadLocalDataset().then(function () {
+      loadError = false;
+      renderAll();
+      fetchLive().then(function (ok) { if (ok) renderAll(); }).catch(function () {});
+      return crewP;
     }).catch(function () {
       loadError = true;
       renderAll();
@@ -517,6 +529,8 @@
       o.textContent = p.full;
       fPos.appendChild(o);
     });
+    fWeekEl = document.getElementById('fWeek');
+    fWeekEl.addEventListener('input', function () { weekTouched = true; });
 
     document.getElementById('entryForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
