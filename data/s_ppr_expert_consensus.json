@@ -1,0 +1,11 @@
+{
+  "name": "s_ppr_expert_consensus",
+  "source": "FantasyPros Expert Consensus Rankings (ECR)",
+  "source_url": "https://www.fantasypros.com/nfl/rankings/ppr-cheatsheets.php",
+  "fetched_at": null,
+  "status": "missing",
+  "reason": "The FantasyPros expert consensus rankings could not be gathered for this build.",
+  "season": null,
+  "week": null,
+  "rows": []
+}

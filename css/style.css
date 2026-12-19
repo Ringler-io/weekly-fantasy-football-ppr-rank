@@ -71,6 +71,25 @@ h1 em{font-style:italic;color:var(--gold);display:inline-block}
   color:#cdd9cf;
 }
 .sourceline a{color:#fff;text-decoration-color:var(--gold);text-underline-offset:3px}
+.fetched{display:block;margin-top:4px;font-size:.8rem;color:#b9c9bd;font-variant-numeric:tabular-nums}
+
+.missing{
+  background:var(--card);border:1.5px dashed #d8b98a;border-radius:var(--radius);
+  padding:20px 18px;color:var(--muted);
+}
+.missing .tag{
+  display:inline-block;margin-bottom:10px;
+  background:#f7e6c8;color:#7a4a12;border:1px solid #e6c58d;
+  font-size:.72rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;
+  border-radius:999px;padding:3px 10px;
+}
+.missing strong{display:block;color:var(--ink);font-size:1.04rem;margin-bottom:6px}
+.missing p{margin:0 0 10px;font-size:.9rem;line-height:1.5}
+.missing .ph{
+  background:#f7f1e6;border-radius:12px;padding:11px 13px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:var(--muted);
+}
+.missing .ph-note{margin:0;font-size:.82rem}
 .pending{
   margin:12px 0 0;font-size:.82rem;font-weight:600;
   background:rgba(217,164,65,.18);border:1px solid rgba(217,164,65,.45);
@@ -127,6 +146,7 @@ main.wrap{padding-left:18px;padding-right:18px}
   font-size:1.3rem;margin:0 0 2px;letter-spacing:-.01em;
 }
 .panel .sub{margin:0 0 14px;color:var(--muted);font-size:.86rem}
+.panel .missing{margin-top:4px}
 
 .board{list-style:none;margin:0;padding:0;background:var(--card);
   border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;

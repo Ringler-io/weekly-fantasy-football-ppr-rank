@@ -2,6 +2,10 @@
 (function () {
   'use strict';
 
+  var DATASET = 's_ppr_expert_consensus';
+  var DEFAULT_SOURCE = 'FantasyPros Expert Consensus Rankings (ECR)';
+  var DEFAULT_SOURCE_URL = 'https://www.fantasypros.com/nfl/rankings/ppr-cheatsheets.php';
+
   var POSITIONS = [
     { key: 'QB',  label: 'QB',  full: 'Quarterbacks',   emoji: '\uD83C\uDFAF' },
     { key: 'RB',  label: 'RB',  full: 'Running Backs',  emoji: '\uD83C\uDFC3' },
@@ -22,12 +26,17 @@
   var stampEl   = document.getElementById('stamp');
   var formMsg   = document.getElementById('formMsg');
   var saveBtn   = document.getElementById('saveBtn');
+  var fetchedEl = document.getElementById('fetchedline');
+  var sourceLink= document.getElementById('sourceLink');
 
-  var records = [];
-  var curPos  = POSITIONS[0].key;
-  var curWeek = null;
-  var loadError = false;
-  var isCrew = !!(window.ringler && window.ringler.crew);
+  var crewRecords = [];   /* rows posted through the crew form (ringler collection) */
+  var dsRows      = [];   /* rows from the FantasyPros dataset */
+  var dsMeta      = null; /* source, fetched_at, week, season, status */
+  var records     = [];   /* merged view */
+  var curPos      = POSITIONS[0].key;
+  var curWeek     = null;
+  var loadError   = false;
+  var isCrew      = !!(window.ringler && window.ringler.crew);
 
   /* ---------- helpers ---------- */
 
@@ -35,6 +44,122 @@
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  function normPos(p) {
+    var s = String(p == null ? '' : p).toUpperCase().replace(/[^A-Z]/g, '');
+    if (s === 'DEF' || s === 'DST' || s === 'D' || s === 'DEFENSE') return 'DST';
+    if (s === 'QB' || s === 'RB' || s === 'WR' || s === 'TE' || s === 'K') return s;
+    return s;
+  }
+
+  function denverDate(ms) {
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Denver', year: 'numeric', month: 'short', day: 'numeric'
+      }).format(new Date(ms));
+    } catch (e) {
+      return new Date(ms).toLocaleDateString();
+    }
+  }
+
+  function denverDateTime(ms) {
+    try {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Denver', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit'
+      }).format(new Date(ms));
+    } catch (e) {
+      return new Date(ms).toLocaleString();
+    }
+  }
+
+  /* ---------- dataset normalising ---------- */
+
+  function unwrap(raw) {
+    if (raw && !Array.isArray(raw) && raw.data && typeof raw.data === 'object' && !raw.source && !raw.rows) {
+      return raw.data;
+    }
+    return raw;
+  }
+
+  function rawRows(d) {
+    if (Array.isArray(d)) return d;
+    var r = d.rows || d.players || d.rankings || d.items || [];
+    if (Array.isArray(r)) return r;
+    if (r && typeof r === 'object') {
+      var out = [];
+      Object.keys(r).forEach(function (pos) {
+        if (Array.isArray(r[pos])) {
+          r[pos].forEach(function (row) {
+            out.push(Object.assign({ position: pos }, row));
+          });
+        }
+      });
+      return out;
+    }
+    return [];
+  }
+
+  function normDataset(raw) {
+    var d = unwrap(raw) || {};
+    if (Array.isArray(d)) d = { rows: d };
+
+    var fetchedAt = d.fetched_at || d.fetchedAt || d.fetched || d.date || null;
+    var fetchedMs = null;
+    if (typeof fetchedAt === 'number') fetchedMs = fetchedAt;
+    else if (typeof fetchedAt === 'string' && fetchedAt) {
+      var t = Date.parse(fetchedAt);
+      if (!isNaN(t)) fetchedMs = t;
+    }
+
+    var meta = {
+      source: d.source || d.source_name || DEFAULT_SOURCE,
+      sourceUrl: d.source_url || d.url || DEFAULT_SOURCE_URL,
+      fetchedRaw: fetchedAt,
+      fetchedMs: fetchedMs,
+      week: Number(d.week) > 0 ? Number(d.week) : 0,
+      season: d.season || null,
+      status: d.status || '',
+      reason: d.reason || ''
+    };
+
+    var rows = [];
+    rawRows(d).forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      var pos = normPos(r.position || r.pos);
+      var player = r.player || r.name || '';
+      if (!pos || !player) return;
+      rows.push({
+        _src: 'dataset',
+        week: Number(r.week) > 0 ? Number(r.week) : meta.week,
+        position: pos,
+        rank: Number(r.rank) > 0 ? Number(r.rank) : 0,
+        player: String(player),
+        team: String(r.team || r.team_abbr || '').toUpperCase()
+      });
+    });
+
+    return { meta: meta, rows: rows };
+  }
+
+  function datasetMissing() {
+    return !dsRows.length;
+  }
+
+  /* ---------- merged records ---------- */
+
+  function rebuildRecords() {
+    var crewHas = {};
+    crewRecords.forEach(function (r) {
+      crewHas[Number(r.week) + '|' + normPos(r.position)] = true;
+    });
+    var merged = crewRecords.slice();
+    dsRows.forEach(function (r) {
+      if (crewHas[r.week + '|' + r.position]) return; /* crew list replaces the dataset list for that week/position */
+      merged.push(r);
+    });
+    records = merged;
   }
 
   function weeks() {
@@ -48,7 +173,7 @@
 
   function forWeek(week, pos) {
     return records.filter(function (r) {
-      return Number(r.week) === Number(week) && String(r.position) === pos;
+      return Number(r.week) === Number(week) && normPos(r.position) === pos;
     }).sort(function (a, b) {
       return (Number(a.rank) || 999) - (Number(b.rank) || 999);
     });
@@ -64,18 +189,23 @@
     return t;
   }
 
-  function denverDate(ms) {
-    try {
-      return new Intl.DateTimeFormat('en-US', {
-        timeZone: 'America/Denver', month: 'short', day: 'numeric',
-        hour: 'numeric', minute: '2-digit'
-      }).format(new Date(ms));
-    } catch (e) {
-      return new Date(ms).toLocaleString();
+  /* ---------- rendering ---------- */
+
+  function renderSource() {
+    var meta = dsMeta || {};
+    if (sourceLink) {
+      sourceLink.textContent = meta.source || DEFAULT_SOURCE;
+      sourceLink.href = meta.sourceUrl || DEFAULT_SOURCE_URL;
+    }
+    if (!fetchedEl) return;
+    if (meta.fetchedMs) {
+      fetchedEl.textContent = 'Fetched ' + denverDate(meta.fetchedMs) + ' (Mountain Time).';
+    } else if (datasetMissing()) {
+      fetchedEl.textContent = 'Fetched date: [not available \u2014 data missing].';
+    } else {
+      fetchedEl.textContent = 'Fetched date: [not given].';
     }
   }
-
-  /* ---------- rendering ---------- */
 
   function renderTabs() {
     tabsEl.innerHTML = '';
@@ -100,21 +230,25 @@
     });
   }
 
+  function weekLabel(w) {
+    return w ? 'Week ' + w : 'This week';
+  }
+
   function renderHeader() {
     if (loadError) {
       weeklineEl.textContent = 'Board unavailable right now';
       return;
     }
     if (!curWeek) {
-      weeklineEl.textContent = 'No rankings posted yet';
+      weeklineEl.textContent = 'This week\u2019s rankings aren\u2019t posted yet';
       stampEl.textContent = '';
       return;
     }
     var total = records.filter(function (r) { return Number(r.week) === Number(curWeek); }).length;
-    weeklineEl.innerHTML = 'Week ' + esc(curWeek) +
+    weeklineEl.innerHTML = esc(weekLabel(curWeek)) +
       '<span class="dot" aria-hidden="true">&bull;</span>' + total + ' players ranked';
     var t = lastUpdated(curWeek);
-    stampEl.textContent = t ? 'Board last updated ' + denverDate(t) + ' (Mountain Time)' : '';
+    stampEl.textContent = t ? 'Board last updated ' + denverDateTime(t) + ' (Mountain Time)' : '';
   }
 
   function renderWeekPick() {
@@ -142,15 +276,28 @@
 
     var list = curWeek ? forWeek(curWeek, curPos) : [];
     var html = '<h2>' + esc(p.full) + '</h2>' +
-      '<p class="sub">' + (curWeek ? 'Week ' + esc(curWeek) + ' &middot; ' : '') +
+      '<p class="sub">' + (curWeek ? esc(weekLabel(curWeek)) + ' &middot; ' : '') +
       'Expert consensus, PPR</p>';
 
     if (!list.length) {
-      html += '<div class="empty"><span class="big" aria-hidden="true">' + p.emoji + '</span>' +
-        '<strong>No ' + esc(p.label) + ' list yet</strong>' +
-        (curWeek ? 'Nothing posted for Week ' + esc(curWeek) + ' in this spot.'
-                 : 'The first week\u2019s rankings haven\u2019t been posted.') +
-        '</div>';
+      if (datasetMissing()) {
+        html += '<div class="missing" role="note">' +
+          '<span class="tag">Data missing</span>' +
+          '<strong>' + esc(p.label) + ' rankings aren\u2019t available yet</strong>' +
+          '<p>This week\u2019s FantasyPros expert consensus rankings couldn\u2019t be fetched for this build, ' +
+          'so there is nothing to show here yet. Nothing on this page is made up.</p>' +
+          '<p class="ph">[Placeholder: Week [week number] FantasyPros PPR ' + esc(p.label) + ' rankings \u2014 rank, player, team]</p>' +
+          '<p class="ph-note">' + (isCrew
+            ? 'If you have a crew link, post this week\u2019s list below.'
+            : 'The owner or a helper can post the list once the rankings are in.') + '</p>' +
+          '</div>';
+      } else {
+        html += '<div class="empty"><span class="big" aria-hidden="true">' + p.emoji + '</span>' +
+          '<strong>No ' + esc(p.label) + ' list yet</strong>' +
+          (curWeek ? 'Nothing posted for ' + esc(weekLabel(curWeek)) + ' in this spot.'
+                   : 'The first week\u2019s rankings haven\u2019t been posted.') +
+          '</div>';
+      }
       panelEl.innerHTML = html;
       return;
     }
@@ -173,12 +320,13 @@
     Array.prototype.forEach.call(panelEl.querySelectorAll('.del'), function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-id');
-        var rec = records.filter(function (r) { return String(r.id) === id; })[0];
+        var rec = crewRecords.filter(function (r) { return String(r.id) === id; })[0];
         if (!rec) return;
         if (!window.confirm('Remove ' + rec.player + ' from the board?')) return;
         btn.disabled = true;
         window.ringler.remove('rankings', id).then(function () {
-          records = records.filter(function (r) { return String(r.id) !== id; });
+          crewRecords = crewRecords.filter(function (r) { return String(r.id) !== id; });
+          rebuildRecords();
           renderAll();
         }).catch(function () {
           btn.disabled = false;
@@ -189,9 +337,11 @@
   }
 
   function renderAll() {
+    rebuildRecords();
     var ws = weeks();
     if (!ws.length) curWeek = null;
     else if (ws.indexOf(Number(curWeek)) === -1) curWeek = ws[0];
+    renderSource();
     renderHeader();
     renderWeekPick();
     renderTabs();
@@ -200,14 +350,54 @@
 
   /* ---------- loading ---------- */
 
-  function load() {
+  function fetchJson(url) {
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function loadDataset() {
+    var live;
+    if (window.ringler && typeof window.ringler.dataset === 'function') {
+      live = Promise.resolve().then(function () { return window.ringler.dataset(DATASET); });
+    } else {
+      live = fetchJson('/_ringler/dataset/' + DATASET);
+    }
+    return live.then(function (raw) {
+      if (raw == null) throw new Error('empty');
+      return raw;
+    }).catch(function () {
+      return fetchJson('data/' + DATASET + '.json');
+    }).then(function (raw) {
+      var norm = normDataset(raw);
+      dsMeta = norm.meta;
+      dsRows = norm.rows;
+    }).catch(function () {
+      dsMeta = {
+        source: DEFAULT_SOURCE, sourceUrl: DEFAULT_SOURCE_URL,
+        fetchedRaw: null, fetchedMs: null, week: 0, season: null, status: 'missing', reason: ''
+      };
+      dsRows = [];
+    });
+  }
+
+  function loadCrew() {
     if (!window.ringler || typeof window.ringler.list !== 'function') {
-      loadError = true;
-      renderAll();
+      crewRecords = [];
       return Promise.resolve();
     }
     return window.ringler.list('rankings').then(function (res) {
-      records = (res && res.records) || [];
+      crewRecords = ((res && res.records) || []).map(function (r) {
+        return Object.assign({}, r, { _src: 'crew', position: normPos(r.position) });
+      });
+    }).catch(function () {
+      crewRecords = [];
+    });
+  }
+
+  function load() {
+    return Promise.all([loadDataset(), loadCrew()]).then(function () {
       loadError = false;
       renderAll();
     }).catch(function () {
@@ -278,9 +468,11 @@
         return;
       }
 
-      var old = forWeek(week, pos);
+      var old = crewRecords.filter(function (r) {
+        return Number(r.week) === week && normPos(r.position) === pos;
+      });
       if (old.length && !window.confirm(
-        'Replace the ' + parsed.length + '-player list already saved for Week ' + week + ' ' + pos + '?')) return;
+        'Replace the ' + old.length + '-player list already saved for Week ' + week + ' ' + pos + '?')) return;
 
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving\u2026';
@@ -291,8 +483,8 @@
       });
 
       Promise.all(removals).then(function () {
-        records = records.filter(function (r) {
-          return !(Number(r.week) === week && r.position === pos);
+        crewRecords = crewRecords.filter(function (r) {
+          return !(Number(r.week) === week && normPos(r.position) === pos);
         });
         var chain = Promise.resolve();
         var queued = 0;
@@ -301,9 +493,10 @@
             var row = { week: week, position: pos, rank: r.rank, player: r.player, team: r.team, note: '' };
             return window.ringler.add('rankings', row).then(function (res) {
               if (res && res.queued) queued++;
-              records.push(Object.assign({
+              crewRecords.push(Object.assign({
                 id: (res && res.id) || null,
-                _created: new Date().toISOString()
+                _created: new Date().toISOString(),
+                _src: 'crew'
               }, row));
             });
           });
