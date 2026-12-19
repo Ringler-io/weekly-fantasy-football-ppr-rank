@@ -194,16 +194,16 @@
   function renderSource() {
     var meta = dsMeta || {};
     if (sourceLink) {
-      sourceLink.textContent = meta.source || DEFAULT_SOURCE;
+      sourceLink.textContent = String(meta.source || DEFAULT_SOURCE).replace(/\[[^\]]*\]/g, '').trim() || DEFAULT_SOURCE;
       sourceLink.href = meta.sourceUrl || DEFAULT_SOURCE_URL;
     }
     if (!fetchedEl) return;
     if (meta.fetchedMs) {
       fetchedEl.textContent = 'Fetched ' + denverDate(meta.fetchedMs) + ' (Mountain Time).';
     } else if (datasetMissing()) {
-      fetchedEl.textContent = 'Fetched date: [not available \u2014 data missing].';
+      fetchedEl.textContent = 'Fetched date: not available \u2014 data missing.';
     } else {
-      fetchedEl.textContent = 'Fetched date: [not given].';
+      fetchedEl.textContent = 'Fetched date: not given.';
     }
   }
 
@@ -232,6 +232,12 @@
 
   function weekLabel(w) {
     return w ? 'Week ' + w : 'This week';
+  }
+
+  function missingPlaceholder(label) {
+    var wk = Number(dsMeta && dsMeta.week);
+    var lead = (wk > 0 && Math.floor(wk) === wk) ? 'Week ' + wk : 'This week\u2019s';
+    return lead + ' FantasyPros PPR ' + esc(label) + ' rankings \u2014 rank, player, team';
   }
 
   function renderHeader() {
@@ -286,8 +292,7 @@
           '<strong>' + esc(p.label) + ' rankings aren\u2019t available yet</strong>' +
           '<p>This week\u2019s FantasyPros expert consensus rankings couldn\u2019t be fetched for this build, ' +
           'so there is nothing to show here yet. Nothing on this page is made up.</p>' +
-          '<p class="ph">' + (dsMeta && dsMeta.week ? 'Week ' + esc(dsMeta.week) : 'This week\u2019s') +
-          ' FantasyPros PPR ' + esc(p.label) + ' rankings \u2014 rank, player, team</p>' +
+          '<p class="ph">' + missingPlaceholder(p.label) + '</p>' +
           '<p class="ph-note">' + (isCrew
             ? 'If you have a crew link, post this week\u2019s list below.'
             : 'The owner or a helper can post the list once the rankings are in.') + '</p>' +
