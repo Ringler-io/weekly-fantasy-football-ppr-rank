@@ -4,7 +4,7 @@
 
   var DATASET = 's_ppr_expert_consensus';
   var DEFAULT_SOURCE = 'FantasyPros Expert Consensus Rankings (ECR)';
-  var DEFAULT_SOURCE_URL = 'https://www.fantasypros.com/nfl/rankings/ppr-cheatsheets.php';
+  var DEFAULT_SOURCE_URL = 'https://www.fantasypros.com/nfl/rankings/qb.php?scoring=PPR';
 
   var POSITIONS = [
     { key: 'QB',  label: 'QB',  full: 'Quarterbacks',   emoji: '\uD83C\uDFAF' },
@@ -27,7 +27,9 @@
   var formMsg   = document.getElementById('formMsg');
   var saveBtn   = document.getElementById('saveBtn');
   var fetchedEl = document.getElementById('fetchedline');
+  var verifiedEl= document.getElementById('verifiedline');
   var sourceLink= document.getElementById('sourceLink');
+  var footLink  = document.getElementById('footSourceLink');
 
   var crewRecords = [];   /* rows posted through the crew form (ringler collection) */
   var dsRows      = [];   /* rows from the FantasyPros dataset */
@@ -113,15 +115,30 @@
       if (!isNaN(t)) fetchedMs = t;
     }
 
+    /* The dataset may carry the week/season only in its source title, e.g.
+       "FantasyPros Week 15 (2026) PPR consensus rankings ...". */
+    var title = String(d.source_title || d.title || d.source || '');
+    var week = Number(d.week) > 0 ? Number(d.week) : 0;
+    if (!week) {
+      var wm = title.match(/Week\s+(\d+)/i);
+      if (wm) week = parseInt(wm[1], 10) || 0;
+    }
+    var season = d.season || null;
+    if (!season) {
+      var sm = title.match(/\((\d{4})\)/);
+      if (sm) season = sm[1];
+    }
+
     var meta = {
       source: d.source || d.source_name || DEFAULT_SOURCE,
       sourceUrl: d.source_url || d.url || DEFAULT_SOURCE_URL,
       fetchedRaw: fetchedAt,
       fetchedMs: fetchedMs,
-      week: Number(d.week) > 0 ? Number(d.week) : 0,
-      season: d.season || null,
+      week: week,
+      season: season,
       status: d.status || '',
-      reason: d.reason || ''
+      reason: d.reason || '',
+      verification: (d.verification && typeof d.verification === 'object') ? d.verification : null
     };
 
     var rows = [];
@@ -193,17 +210,34 @@
 
   function renderSource() {
     var meta = dsMeta || {};
+    var srcUrl = meta.sourceUrl || DEFAULT_SOURCE_URL;
     if (sourceLink) {
       sourceLink.textContent = String(meta.source || DEFAULT_SOURCE).replace(/\[[^\]]*\]/g, '').trim() || DEFAULT_SOURCE;
-      sourceLink.href = meta.sourceUrl || DEFAULT_SOURCE_URL;
+      sourceLink.href = srcUrl;
     }
-    if (!fetchedEl) return;
-    if (meta.fetchedMs) {
-      fetchedEl.textContent = 'Fetched ' + denverDate(meta.fetchedMs) + ' (Mountain Time).';
-    } else if (datasetMissing()) {
-      fetchedEl.textContent = 'Fetched date: not available \u2014 data missing.';
-    } else {
-      fetchedEl.textContent = 'Fetched date: not given.';
+    if (footLink) footLink.href = srcUrl;
+    if (fetchedEl) {
+      if (meta.fetchedMs) {
+        fetchedEl.textContent = 'Fetched ' + denverDateTime(meta.fetchedMs) + ' (Mountain Time).';
+      } else if (datasetMissing()) {
+        fetchedEl.textContent = 'Fetched date: not available \u2014 data missing.';
+      } else {
+        fetchedEl.textContent = 'Fetched date: not given.';
+      }
+    }
+    if (verifiedEl) {
+      var v = meta.verification;
+      if (v && Number(v.checked) > 0) {
+        verifiedEl.hidden = false;
+        verifiedEl.textContent = 'Partly verified \u2014 a spot check of ' + Number(v.checked) +
+          ' rows against the FantasyPros pages confirmed ' + (Number(v.found) || 0) + '.';
+      } else if (meta.status === 'partial') {
+        verifiedEl.hidden = false;
+        verifiedEl.textContent = 'Partly verified \u2014 only some rows were spot-checked against the source.';
+      } else {
+        verifiedEl.hidden = true;
+        verifiedEl.textContent = '';
+      }
     }
   }
 
@@ -363,7 +397,29 @@
     });
   }
 
-  function loadDataset() {
+  function missingMeta() {
+    return {
+      source: DEFAULT_SOURCE, sourceUrl: DEFAULT_SOURCE_URL,
+      fetchedRaw: null, fetchedMs: null, week: 0, season: null,
+      status: 'missing', reason: '', verification: null
+    };
+  }
+
+  /* First load: the copy bundled with the page. */
+  function loadLocalDataset() {
+    return fetchJson('data/' + DATASET + '.json').then(function (raw) {
+      var norm = normDataset(raw);
+      if (!norm.rows.length) throw new Error('no rows');
+      dsMeta = norm.meta;
+      dsRows = norm.rows;
+    }).catch(function () {
+      dsMeta = missingMeta();
+      dsRows = [];
+    });
+  }
+
+  /* Then the live copy, so a refresh picks up new numbers with no rebuild. */
+  function fetchLive() {
     var live;
     if (window.ringler && typeof window.ringler.dataset === 'function') {
       live = Promise.resolve().then(function () { return window.ringler.dataset(DATASET); });
@@ -372,19 +428,13 @@
     }
     return live.then(function (raw) {
       if (raw == null) throw new Error('empty');
-      return raw;
-    }).catch(function () {
-      return fetchJson('data/' + DATASET + '.json');
-    }).then(function (raw) {
       var norm = normDataset(raw);
+      if (!norm.rows.length) throw new Error('no rows');
       dsMeta = norm.meta;
       dsRows = norm.rows;
+      return true;
     }).catch(function () {
-      dsMeta = {
-        source: DEFAULT_SOURCE, sourceUrl: DEFAULT_SOURCE_URL,
-        fetchedRaw: null, fetchedMs: null, week: 0, season: null, status: 'missing', reason: ''
-      };
-      dsRows = [];
+      return false;
     });
   }
 
@@ -403,9 +453,21 @@
   }
 
   function load() {
-    return Promise.all([loadDataset(), loadCrew()]).then(function () {
-      loadError = false;
-      renderAll();
+    return loadCrew().then(function () {
+      return loadLocalDataset();
+    }).then(function () {
+      if (dsRows.length) {
+        loadError = false;
+        renderAll();
+        return fetchLive().then(function (ok) {
+          if (ok) renderAll();
+        });
+      }
+      /* Local copy unavailable: try the live copy before showing the missing notice. */
+      return fetchLive().then(function () {
+        loadError = false;
+        renderAll();
+      });
     }).catch(function () {
       loadError = true;
       renderAll();

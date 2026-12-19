@@ -13,6 +13,7 @@
 }
 
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{
   margin:0;
@@ -72,6 +73,7 @@ h1 em{font-style:italic;color:var(--gold);display:inline-block}
 }
 .sourceline a{color:#fff;text-decoration-color:var(--gold);text-underline-offset:3px}
 .fetched{display:block;margin-top:4px;font-size:.8rem;color:#b9c9bd;font-variant-numeric:tabular-nums}
+.verified{display:block;margin-top:2px;font-size:.78rem;color:#f0d7a6;line-height:1.45}
 
 .missing{
   background:var(--card);border:1.5px dashed #d8b98a;border-radius:var(--radius);
