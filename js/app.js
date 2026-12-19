@@ -286,7 +286,8 @@
           '<strong>' + esc(p.label) + ' rankings aren\u2019t available yet</strong>' +
           '<p>This week\u2019s FantasyPros expert consensus rankings couldn\u2019t be fetched for this build, ' +
           'so there is nothing to show here yet. Nothing on this page is made up.</p>' +
-          '<p class="ph">[Placeholder: Week [week number] FantasyPros PPR ' + esc(p.label) + ' rankings \u2014 rank, player, team]</p>' +
+          '<p class="ph">' + (dsMeta && dsMeta.week ? 'Week ' + esc(dsMeta.week) : 'This week\u2019s') +
+          ' FantasyPros PPR ' + esc(p.label) + ' rankings \u2014 rank, player, team</p>' +
           '<p class="ph-note">' + (isCrew
             ? 'If you have a crew link, post this week\u2019s list below.'
             : 'The owner or a helper can post the list once the rankings are in.') + '</p>' +

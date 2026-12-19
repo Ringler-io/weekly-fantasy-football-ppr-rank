@@ -86,8 +86,7 @@ h1 em{font-style:italic;color:var(--gold);display:inline-block}
 .missing strong{display:block;color:var(--ink);font-size:1.04rem;margin-bottom:6px}
 .missing p{margin:0 0 10px;font-size:.9rem;line-height:1.5}
 .missing .ph{
-  background:#f7f1e6;border-radius:12px;padding:11px 13px;
-  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:var(--muted);
+  color:var(--ink);font-weight:600;font-size:.9rem;
 }
 .missing .ph-note{margin:0;font-size:.82rem}
 .pending{
